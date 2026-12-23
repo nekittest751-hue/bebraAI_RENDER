@@ -91,6 +91,32 @@ def contextual_query(message, history):
     return (prior_user + " " + prior_assistant[:500] + " " + message).strip()
 
 
+
+def greeting_key(text):
+    value = norm(text).strip(" .,!?:;")
+    aliases = {
+        "привет": "привет", "прив": "привет", "приветик": "привет",
+        "здравствуй": "здравствуй", "здравствуйте": "здравствуйте",
+        "доброе утро": "доброе утро", "добрый день": "добрый день",
+        "добрый вечер": "добрый вечер", "хай": "хай", "хелло": "хелло",
+        "hello": "hello", "hi": "hi", "hey": "hey"
+    }
+    return aliases.get(value)
+
+
+def repeated_greeting(message, history):
+    key = greeting_key(message)
+    if not key:
+        return None
+    count = sum(1 for item in history
+                if item["role"] == "user" and greeting_key(item["text"]) == key)
+    if count < 2:
+        return None
+    suffix = "раз" if count == 2 else "раза"
+    greeting = "привет" if key == "привет" else key
+    return f"Ты уже {count}-й {suffix} сказал «{greeting}». Чем могу помочь?"
+
+
 def adapt_answer(answer, memories, model, history=None):
     prefs = " ".join(norm(x) for x in memories if isinstance(x, str))
     if any(x in prefs for x in ("объясняй просто", "простыми словами", "проще")):
@@ -113,7 +139,7 @@ def chat():
     memories = [str(x)[:180] for x in memories[:20]]
     history = clean_history(body.get("history", []))
     model = str(body.get("model", "auto"))
-    previous_answer = next((x["text"] for x in reversed(history[:-1]) if x["role"] == "assistant"), "")
+    previous_answer = next((x["text"] for x in reversed(history[:-1]) if x["role"] == "assistant"), "")\n    repeated = repeated_greeting(message, history)\n    if repeated:\n        return jsonify({"answer": repeated, "mode": "repeat-detection", "build": "1104"})
 
     scored_current = sorted(((rank(message, entry), entry) for entry in DATA), key=lambda x: x[0], reverse=True)
     query_with_context = contextual_query(message, history)
@@ -140,7 +166,7 @@ def chat():
             "mode": "contextual-knowledge",
             "topic": selected.get("title", ""),
             "context_used": bool(query_with_context != message),
-            "build": "1103"
+            "build": "1104"
         })
 
     fallback = "Я пока не нашёл точного ответа в своей базе знаний. Можешь уточнить вопрос или назвать тему чуть подробнее. Я учитываю последние сообщения, но пока не подключён к полноценной языковой нейросети."
