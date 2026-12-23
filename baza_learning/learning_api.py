@@ -18,6 +18,8 @@ def status():
         out={"examples":one("SELECT COUNT(*) FROM bl_examples"),"params":one("SELECT COUNT(*) FROM bl_weights"),
              "positive":one("SELECT COUNT(*) FROM bl_examples WHERE source='feedback' AND label=1"),
              "negative":one("SELECT COUNT(*) FROM bl_examples WHERE source='feedback' AND label=-1")}
+        out["trained_examples"]=one("SELECT examples FROM bl_history ORDER BY id DESC LIMIT 1") if one("SELECT COUNT(*) FROM bl_history") else 0
+        out["pending_examples"]=max(0,out["examples"]-out["trained_examples"])
         keys=("examples","concepts","params","changed","loss","created")
         out["history"]=[dict(zip(keys,r)) for r in run("SELECT examples,concepts,params,changed,loss,created FROM bl_history ORDER BY id DESC LIMIT 20").fetchall()]
     out["concepts"]=out["history"][0]["concepts"] if out["history"] else 0
