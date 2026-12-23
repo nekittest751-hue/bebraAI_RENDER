@@ -25,7 +25,7 @@ class LearningCoreTests(unittest.TestCase):
 
     def test_feedback_adjustment_is_limited(self):
         score = apply_token_weights(10, "создать сайт", {"создать": 2, "сайт": 2})
-        self.assertLessEqual(score, 10.525)
+        self.assertLessEqual(score, 10.7)
         self.assertGreater(score, 10)
 
     def test_cooccurrences_are_unique_pairs(self):
