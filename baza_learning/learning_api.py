@@ -1,6 +1,6 @@
 """Flask-independent learning API and admin dashboard."""
 import hmac,json,os,pathlib,threading
-from . import dataset,trainer,evaluator
+from . import dataset,trainer,evaluator,engine
 from .learning_memory import db, export_database
 PAGE=pathlib.Path(__file__).with_name("dashboard.html")
 P="/api/learn/v2/"
@@ -10,7 +10,7 @@ def _json(data,status=200):
     return status,"application/json; charset=utf-8",json.dumps(data,ensure_ascii=False,default=str).encode()
 
 def record_feedback(question,answer,positive):
-    return dataset.add(question,answer,label=1 if positive else -1,source="feedback")
+    return engine.record_feedback(question,answer,positive)
 
 def status():
     with db() as run:
@@ -81,7 +81,7 @@ def handle(method,path,body=b"",headers=None):
             d=json.loads(body); return _json({"added":dataset.add(d["question"],d["answer"],d.get("context",""),d.get("category","общее"),d.get("label",1))})
         if method=="POST" and name in ("train","evaluate"):
             if not _train_lock.acquire(blocking=False): return _json({"error":"обучение уже идёт"},409)
-            try: return _json(trainer.train() if name=="train" else evaluator.evaluate())
+            try: return _json(engine.train() if name=="train" else evaluator.evaluate())
             finally: _train_lock.release()
     except (ValueError,KeyError,TypeError) as e: return _json({"error":f"неверные данные: {e}"},400)
     return _json({"error":"не найдено"},404)
