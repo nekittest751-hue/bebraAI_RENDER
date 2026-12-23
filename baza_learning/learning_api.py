@@ -37,11 +37,12 @@ def restore_database(payload):
         "bl_weights": ("q","a","w"),
         "bl_history": ("id","examples","concepts","params","changed","loss","created")
     }
+    mandatory = {"bl_examples": ("question", "answer"), "bl_weights": ("q", "a", "w"), "bl_history": ("examples", "concepts", "params", "changed", "loss")}
     for table in required:
         if len(tables[table]) > limits[table]:
             raise ValueError("Слишком много записей в " + table)
         for row in tables[table]:
-            if not isinstance(row, dict) or any(k not in columns[table] for k in row):
+            if not isinstance(row, dict) or any(k not in columns[table] for k in row) or any(k not in row for k in mandatory[table]):
                 raise ValueError("Некорректная запись в " + table)
     with db() as run:
         for table in required:
@@ -62,7 +63,7 @@ def handle(method,path,body=b"",headers=None):
     name=path[len(P):]; h={k.lower():v for k,v in (headers or {}).items()}; token=os.getenv("BAZA_ADMIN_TOKEN","")
     if not token or not hmac.compare_digest(h.get("x-admin-token","").encode(),token.encode()):
         return _json({"error":"нужен токен администратора (BAZA_ADMIN_TOKEN)"},401)
-    if len(body)>2_000_000: return _json({"error":"файл больше 2 МБ"},413)
+    if len(body)>20_000_000: return _json({"error":"файл больше 20 МБ"},413)
     try:
         if method=="GET" and name=="status": return _json(status())
         if method=="GET" and name=="examples": return _json(dataset.all_examples(100))
