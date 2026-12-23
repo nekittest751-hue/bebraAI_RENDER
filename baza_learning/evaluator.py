@@ -31,3 +31,31 @@ def evaluate():
     hold=[e for e in pos if e["id"]%5==0]; held={e["id"] for e in hold}
     w_hold=trainer.fit([e for e in ex if e["id"] not in held])[0] if hold else {}
     return {"train_accuracy":_accuracy(trainer.load(),pos,answers),"holdout_accuracy":_accuracy(w_hold,hold,answers),"contradictions":contradictions(ex)}
+
+def review_similar(threshold=0.45, limit=100):
+    """Find lexically similar questions for human review; never auto-delete."""
+    examples=dataset.all_examples()
+    prepared=[]
+    for item in examples:
+        words=set(trainer.tokens(item["question"]+" "+item["context"]))
+        if words:
+            prepared.append((item,words))
+    found=[]
+    for i,(left,lwords) in enumerate(prepared):
+        for right,rwords in prepared[i+1:]:
+            union=lwords|rwords
+            score=len(lwords&rwords)/len(union) if union else 0.0
+            if score < threshold:
+                continue
+            answer_similarity=similarity(left["answer"],right["answer"])
+            found.append({
+                "ids":[left["id"],right["id"]],
+                "questions":[left["question"],right["question"]],
+                "answers":[left["answer"],right["answer"]],
+                "labels":[left["label"],right["label"]],
+                "score":round(score,3),
+                "answer_similarity":round(answer_similarity,3),
+                "possible_conflict":left["label"]==right["label"]==1 and answer_similarity<0.2
+            })
+    found.sort(key=lambda x:(x["possible_conflict"],x["score"]),reverse=True)
+    return found[:max(1,min(int(limit),200))]
