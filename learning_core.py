@@ -82,7 +82,7 @@ def evaluate_answer(query: str, answer: str,
     concepts = [str(x).strip() for x in retrieved_concepts if str(x).strip()]
     overlap = len(q_tokens & a_tokens) / max(1, len(q_tokens))
     length = len(str(answer or "").strip())
-    has_structure = bool(re.search(r"(^|\\n)\\s*(?:[-*]|\\d+[.)])\\s+", answer or ""))
+    has_structure = bool(re.search(r"(^|\n)\s*(?:[-*]|\d+[.)])\s+", answer or ""))
     has_caveat = any(x in normalize(answer) for x in (
         "не уверен", "недостаточно данных", "не хватает сведений",
         "не могу подтвердить", "в базе пока нет"
