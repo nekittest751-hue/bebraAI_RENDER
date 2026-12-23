@@ -3,10 +3,33 @@ function readStore(key,fallback){try{const v=JSON.parse(localStorage.getItem(key
 let history=readStore("baza_history",[]).filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.text==="string"),memory=readStore("baza_memory_1100",[]).filter(x=>typeof x==="string"),busy=false,timer;
 function save(){localStorage.setItem("baza_history",JSON.stringify(history.slice(-80)));localStorage.setItem("baza_memory_1100",JSON.stringify(memory.slice(-30)))}
 function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
-function markdown(src){let s=esc(src);s=s.replace(/```([\s\S]*?)```/g,(_,x)=>"<pre><code>"+x.trim()+"</code></pre>");s=s.replace(/`([^`]+)`/g,"<code>$1</code>");s=s.replace(/^### (.+)$/gm,"<h3>$1</h3>").replace(/^## (.+)$/gm,"<h2>$1</h2>").replace(/^# (.+)$/gm,"<h1>$1</h1>");s=s.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/__(.+?)__/g,"<strong>$1</strong>").replace(/\*(.+?)\*/g,"<em>$1</em>").replace(/_(.+?)_/g,"<em>$1</em>");s=s.replace(/^\s*[-*] (.+)$/gm,"<li>$1</li>").replace(/(?:<li>[\s\S]*?<\/li>\n?)+/g,x=>"<ul>"+x+"</ul>");return s.split(/\n{2,}/).map(x=>/^<(h[1-3]|ul|pre)/.test(x)?x:"<p>"+x.replace(/\n/g,"<br>")+"</p>").join("")}
+function markdown(src){
+ const lines=esc(String(src)).replace(/\r/g,"").split("\n");
+ const out=[];let para=[],list=[],code=false,codeLines=[];
+ const flushPara=()=>{if(para.length){out.push("<p>"+para.join("<br>")+"</p>");para=[]}};
+ const flushList=()=>{if(list.length){out.push("<ul>"+list.map(x=>"<li>"+x+"</li>").join("")+"</ul>");list=[]}};
+ for(const line of lines){
+  if(line.startsWith("```")){flushPara();flushList();if(code){out.push("<pre><code>"+codeLines.join("\n")+"</code></pre>");codeLines=[];code=false}else code=true;continue}
+  if(code){codeLines.push(line);continue}
+  if(!line.trim()){flushPara();flushList();continue}
+  let m;
+  if((m=line.match(/^\s*[-*]\s+(.+)$/))){flushPara();list.push(m[1]);continue}
+  flushList();
+  if((m=line.match(/^(#{1,3})\s+(.+)$/))){flushPara();const n=m[1].length;out.push("<h"+n+">"+m[2]+"</h"+n+">");continue}
+  para.push(line);
+ }
+ flushPara();flushList();
+ if(code)out.push("<pre><code>"+codeLines.join("\n")+"</code></pre>");
+ return out.join("")
+  .replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>")
+  .replace(/__(.+?)__/g,"<strong>$1</strong>")
+  .replace(/\*([^*]+)\*/g,"<em>$1</em>")
+  .replace(/_([^_]+)_/g,"<em>$1</em>")
+  .replace(/`([^`]+)`/g,"<code>$1</code>");
+}
 function add(role,text){let row=document.createElement("div");row.className="message "+role;let av=document.createElement("div");av.className="avatar";av.textContent="";let body=document.createElement("div"),meta=document.createElement("div"),bubble=document.createElement("div");body.className="content";meta.className="meta";meta.textContent=role==="user"?"Вы":"Baza AI";bubble.className="bubble";if(role==="user")bubble.textContent=text;else bubble.innerHTML=markdown(text);body.append(meta,bubble);row.append(body);messages.append(row);chat.scrollTop=chat.scrollHeight}
 function render(){messages.innerHTML="";welcome.style.display=history.length?"none":"block";history.forEach(m=>add(m.role,m.text))}
-function typing(){let row=document.createElement("div");row.className="message";row.id="typing";row.innerHTML='<div class="avatar">B</div><div class="content"><div class="meta">Baza AI · 1103</div><div class="typing"><span></span><span></span><span></span></div></div>';messages.append(row);chat.scrollTop=chat.scrollHeight;return row}
+function typing(){let row=document.createElement("div");row.className="message";row.id="typing";row.innerHTML='<div class="avatar">B</div><div class="content"><div class="meta">Baza AI · 1104</div><div class="typing"><span></span><span></span><span></span></div></div>';messages.append(row);chat.scrollTop=chat.scrollHeight;return row}
 function memoryCommand(text){let t=text.trim();let m=t.match(/^(?:запомни|сохрани в память)[: ,-]*(?:что )?(.+)$/i);if(m){let fact=m[1].trim().slice(0,180);if(!fact)return null;if(!memory.some(x=>x.toLowerCase()===fact.toLowerCase()))memory.push(fact);memory=memory.slice(-30);save();return "Запомнил: **"+fact+"**\n\nЭта заметка сохранена локально в памяти браузера. Её можно посмотреть командой «Что ты помнишь обо мне?»."}
 if(/^(что ты помнишь|покажи память|мои воспоминания)/i.test(t)){return memory.length?"Вот что сохранено в памяти этого браузера:\n\n"+memory.map(x=>"- "+x).join("\n"):"Пока память пуста. Напиши, например: «Запомни, что я предпочитаю короткие ответы»."}
 if(/^(забудь всё|очисти память|удали память)/i.test(t)){memory=[];save();return "Локальная память очищена."}
