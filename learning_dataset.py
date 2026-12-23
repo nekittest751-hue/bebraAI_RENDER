@@ -109,7 +109,7 @@ def export_jsonl(examples: Iterable[dict]) -> str:
     for example in examples:
         item = normalize_example(example)
         rows.append(json.dumps(item, ensure_ascii=False, separators=(",", ":")))
-    return "\\n".join(rows) + ("\\n" if rows else "")
+    return "\n".join(rows) + ("\n" if rows else "")
 
 
 def merge_examples(existing: Iterable[dict], incoming: Iterable[dict]) -> Dict[str, object]:
