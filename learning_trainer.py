@@ -67,15 +67,41 @@ def retrieve_examples(query: str, index: dict, limit: int = 3) -> List[dict]:
 
 
 def answer_from_examples(query: str, index: dict, min_score: float = 0.7) -> dict:
-    """Return a reviewed answer only when retrieval has enough evidence."""
-    hits = retrieve_examples(query, index, limit=3)
+    """Combine up to three closely matched, same-category reviewed examples.
+
+    The engine reuses stored text verbatim; it does not invent connecting facts.
+    """
+    hits = retrieve_examples(query, index, limit=5)
     if not hits or hits[0]["score"] < float(min_score):
         return {"found": False, "answer": None, "matches": hits}
+
     best = hits[0]
+    category = best["example"]["category"]
+    cutoff = max(float(min_score), best["score"] * 0.78)
+    selected = []
+    seen_answers = set()
+    for hit in hits:
+        row = hit["example"]
+        answer_key = " ".join(row["answer"].casefold().split())
+        if hit["score"] < cutoff or row["category"] != category or answer_key in seen_answers:
+            continue
+        selected.append(hit)
+        seen_answers.add(answer_key)
+        if len(selected) == 3:
+            break
+
+    if len(selected) == 1:
+        answer = selected[0]["example"]["answer"]
+    else:
+        answer = "\\n\\n".join(
+            hit["example"]["answer"] for hit in selected
+        )
+
     return {
         "found": True,
-        "answer": best["example"]["answer"],
-        "category": best["example"]["category"],
+        "answer": answer,
+        "category": category,
         "score": best["score"],
-        "matches": hits,
+        "sources": len(selected),
+        "matches": selected,
     }
