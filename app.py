@@ -4,7 +4,7 @@ import json, re, random
 BASE=Path(__file__).parent
 app=Flask(__name__,static_folder="static")
 DATA=json.loads((BASE/"knowledge.json").read_text(encoding="utf-8"))
-def norm(s): return re.sub(r"[^a-zа-я0-9+#.\\s]"," ",s.lower().replace("ё","е")).strip()
+def norm(s): return re.sub(r"[^a-zа-я0-9+#.\s]"," ",s.lower().replace("ё","е")).strip()
 def rank(message,entry):
     msg=norm(message); best=0
     for phrase in entry["triggers"]:
