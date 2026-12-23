@@ -114,6 +114,9 @@ def migrate():
                         cur.execute(statement)
                 cur.execute("INSERT INTO bl_migrations (name) VALUES (%s)", (path.name,))
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
