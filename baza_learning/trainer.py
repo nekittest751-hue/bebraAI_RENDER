@@ -49,7 +49,10 @@ def load():
     with db() as run: return {(q,a):v for q,a,v in run("SELECT q,a,w FROM bl_weights").fetchall()}
 
 def train():
-    ex=dataset.all_examples(); w,loss=fit(ex); old=load(); c=len(concepts(ex))
+    ex=dataset.all_examples()
+    if not any(e["label"] > 0 for e in ex):
+        raise ValueError("Добавьте хотя бы один положительный обучающий пример")
+    w,loss=fit(ex); old=load(); c=len(concepts(ex))
     changed=sum(abs(w.get(k,0)-old.get(k,0))>1e-4 for k in set(w)|set(old))
     with db() as run:
         run("DELETE FROM bl_weights")
