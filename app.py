@@ -154,4 +154,4 @@ def suggest():
 
 @app.get("/api/health")
 def health():
-    return jsonify({"ok": True, "entries": len(DATA), "build": "1101"})
+    return jsonify({"ok": True, "entries": len(DATA), "build": "1102", "context": True})
