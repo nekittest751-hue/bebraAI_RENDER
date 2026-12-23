@@ -14,7 +14,7 @@ dl{display:grid;grid-template-columns:1fr auto;border-top:2px solid var(--accent
 <p id="msg" role="status"></p><dl id="stats"></dl><h2>Ошибка обучения (меньше — лучше)</h2><svg id="chart" viewBox="0 0 100 40" preserveAspectRatio="none"></svg><div id="hist"></div>
 <h2>Новый пример</h2><textarea id="q" placeholder="Вопрос"></textarea><textarea id="a" placeholder="Правильный ответ"></textarea><textarea id="c" placeholder="Контекст (необязательно)"></textarea>
 <input id="cat" placeholder="Категория"><select id="l"><option value="1">Хороший ответ</option><option value="-1">Плохой ответ</option></select><button class="main" onclick="add()">Добавить пример</button>
-<h2>Импорт и экспорт JSONL</h2><input type="file" id="f" accept=".jsonl" onchange="imp()"><button onclick="exp()">Скачать JSONL</button><h2>Последние примеры</h2><div id="list"></div>
+<h2>Импорт и экспорт JSONL</h2><input type="file" id="f" accept=".jsonl" onchange="imp()"><button onclick="exp()">Скачать JSONL</button><button class="main" onclick="backup()">Экспорт ИИ — полная копия</button><h2>Последние примеры</h2><div id="list"></div>
 <script>
 const $=id=>document.getElementById(id);
 async function api(p,o={}){const r=await fetch('/api/learn/v2/'+p,{...o,headers:{'X-Admin-Token':$('tok').value,...(o.headers||{})}});if(!r.ok)throw Error((await r.json()).error);return r}
@@ -25,5 +25,5 @@ const load=()=>safe(async()=>{const s=await(await api('status')).json(),x=await(
 const act=n=>safe(async()=>{say('Подождите…');const r=await(await api(n,{method:'POST'})).json();await load();say(n==='train'?'Обучено. Изменено параметров: '+r.changed:'Точность на обучающих: '+(r.train_accuracy??'мало данных')+'; на отложенных: '+(r.holdout_accuracy??'мало данных')+'; противоречий: '+r.contradictions.length)});
 const add=()=>safe(async()=>{const r=await(await api('examples',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:$('q').value,answer:$('a').value,context:$('c').value,category:$('cat').value||'общее',label:$('l').value})})).json();say(r.added?'Пример добавлен':'Такой пример уже есть');await load()});
 const imp=()=>safe(async()=>{const r=await(await api('import',{method:'POST',body:await $('f').files[0].text()})).json();await load();say('Добавлено '+r.added+', повторов '+r.duplicates+', ошибок '+r.errors.length)});
-const exp=()=>safe(async()=>{const a=document.createElement('a');a.href=URL.createObjectURL(await(await api('export')).blob());a.download='baza_dataset.jsonl';a.click()});
+const exp=()=>safe(async()=>{const a=document.createElement('a');a.href=URL.createObjectURL(await(await api('export')).blob());a.download='baza_dataset.jsonl';a.click()});\nconst backup=()=>safe(async()=>{const r=await api('backup');const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='baza_learning_backup.json';a.click();say('Полная резервная копия скачана.')});
 </script>
