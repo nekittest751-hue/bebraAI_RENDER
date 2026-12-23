@@ -423,24 +423,20 @@ def health():
 
 
 # ---------------- Baza Learning Machine B 0.2 ----------------
-from baza_learning import learning_api, dataset as learning_dataset, trainer as learning_trainer
+from baza_learning import learning_api, dataset as learning_dataset, trainer as learning_trainer, engine as learning_engine
 import learning_trainer as reviewed_example_trainer
 
 def learned_example_answer(message):
-    """Use only positively reviewed examples; fall back safely if storage is unavailable."""
+    """Use the unified Baza Learning Engine for reviewed-example retrieval."""
     try:
-        rows = [row for row in learning_dataset.all_examples(500) if int(row.get("label", 1)) > 0]
-        examples = [{
-            "query": row["question"], "answer": row["answer"],
-            "context": row.get("context", ""), "category": row.get("category", "общее"),
-            "tags": [], "source": row.get("source", "manual")
-        } for row in rows]
-        index = reviewed_example_trainer.build_index(examples)
-        result = reviewed_example_trainer.answer_from_examples(message, index, min_score=0.65)
+        result = learning_engine.answer(message, limit=500, min_score=0.65)
         if result.get("found"):
-            return result["answer"], ["Проверенный пример: " + result.get("category", "общее")]
+            return result["answer"], [
+                "Проверенные примеры: " + str(result.get("sources", 1)),
+                "Категория: " + str(result.get("category", "общее"))
+            ]
     except Exception as exc:
-        app.logger.warning("Baza Learning retrieval unavailable: %s", exc)
+        app.logger.warning("Baza Learning Engine unavailable: %s", exc)
     return None, []
 
 # Preserve the knowledge base as fallback, but let trained associations reorder its results.
