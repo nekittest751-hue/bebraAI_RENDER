@@ -142,7 +142,7 @@ def chat():
         })
 
     fallback = "Я пока не нашёл точного ответа в своей базе знаний. Можешь уточнить вопрос или назвать тему чуть подробнее. Я учитываю последние сообщения, но пока не подключён к полноценной языковой нейросети."
-    return jsonify({"answer": fallback, "mode": "knowledge-base", "context_used": bool(query_with_context != message), "build": "1102"})
+    return jsonify({"answer": fallback, "mode": "knowledge-base", "context_used": bool(query_with_context != message), "build": "1103"})
 
 
 @app.get("/api/suggest")
