@@ -419,3 +419,105 @@ def suggest():
 @app.get("/api/health")
 def health():
     return jsonify({"ok": True, "entries": len(DATA), "build": "1201", "context": True, "reasoning": True})
+
+
+# ---------------- Baza Learning Machine / Phase B 0.1 ----------------
+# Local online-learning layer: feedback updates token weights used by retrieval.
+# On Render Free the local SQLite file is ephemeral unless BAZA_LEARNING_DB
+# points to a persistent mounted disk or external database.
+import os, sqlite3, time
+
+LEARNING_DB = os.environ.get("BAZA_LEARNING_DB", "/tmp/baza_learning.sqlite3")
+
+def learning_db():
+    conn = sqlite3.connect(LEARNING_DB, timeout=10)
+    conn.execute("""CREATE TABLE IF NOT EXISTS token_weights (
+        token TEXT PRIMARY KEY, weight REAL NOT NULL DEFAULT 0,
+        positive INTEGER NOT NULL DEFAULT 0, negative INTEGER NOT NULL DEFAULT 0
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, query TEXT NOT NULL,
+        concepts TEXT NOT NULL, rating INTEGER NOT NULL, created REAL NOT NULL
+    )""")
+    conn.commit()
+    return conn
+
+def learning_tokens(text):
+    return [w for w in meaningful_tokens(text) if len(w) > 2][:40]
+
+def learning_adjustment(text):
+    tokens = learning_tokens(text)
+    if not tokens:
+        return 0.0
+    conn = learning_db()
+    try:
+        rows = conn.execute(
+            "SELECT token, weight FROM token_weights WHERE token IN (%s)" %
+            ",".join("?" for _ in tokens), tokens
+        ).fetchall()
+        weights = {token: weight for token, weight in rows}
+        return sum(weights.get(token, 0.0) for token in tokens) / max(1, len(tokens))
+    finally:
+        conn.close()
+
+_original_retrieve_concepts = retrieve_concepts
+def retrieve_concepts(message, limit=5):
+    hits = _original_retrieve_concepts(message, limit=limit)
+    adjustment = learning_adjustment(message)
+    if not adjustment or not hits:
+        return hits
+    return sorted(
+        [(score + adjustment, entry) for score, entry in hits],
+        key=lambda item: item[0], reverse=True
+    )
+
+@app.post("/api/learn/feedback")
+def learn_feedback():
+    body = request.get_json(silent=True) or {}
+    query = str(body.get("query", "")).strip()[:1000]
+    rating = body.get("rating")
+    concepts = body.get("concepts", [])
+    if not query or rating not in (-1, 1):
+        return jsonify({"ok": False, "error": "query and rating (-1 or 1) required"}), 400
+    if not isinstance(concepts, list):
+        concepts = []
+    conn = learning_db()
+    try:
+        conn.execute(
+            "INSERT INTO feedback(query, concepts, rating, created) VALUES(?,?,?,?)",
+            (query, json.dumps([str(x)[:100] for x in concepts[:8]], ensure_ascii=False), rating, time.time())
+        )
+        tokens = learning_tokens(query)
+        # Small bounded online update; repeated feedback gradually changes ranking.
+        for token in tokens:
+            row = conn.execute("SELECT weight, positive, negative FROM token_weights WHERE token=?", (token,)).fetchone()
+            old, pos, neg = row if row else (0.0, 0, 0)
+            delta = 0.12 if rating > 0 else -0.16
+            new = max(-2.0, min(2.0, old + delta))
+            conn.execute(
+                """INSERT INTO token_weights(token,weight,positive,negative) VALUES(?,?,?,?)
+                   ON CONFLICT(token) DO UPDATE SET weight=excluded.weight,
+                   positive=excluded.positive, negative=excluded.negative""",
+                (token, new, pos + (1 if rating > 0 else 0), neg + (1 if rating < 0 else 0))
+            )
+        conn.commit()
+        total = conn.execute("SELECT COUNT(*) FROM feedback").fetchone()[0]
+        learned = conn.execute("SELECT COUNT(*) FROM token_weights").fetchone()[0]
+        return jsonify({"ok": True, "feedback_count": total, "learned_tokens": learned,
+                        "message": "Обратная связь учтена: веса поиска обновлены."})
+    finally:
+        conn.close()
+
+@app.get("/api/learn/status")
+def learning_status():
+    conn = learning_db()
+    try:
+        total = conn.execute("SELECT COUNT(*) FROM feedback").fetchone()[0]
+        learned = conn.execute("SELECT COUNT(*) FROM token_weights").fetchone()[0]
+        positive = conn.execute("SELECT COALESCE(SUM(positive),0) FROM token_weights").fetchone()[0]
+        negative = conn.execute("SELECT COALESCE(SUM(negative),0) FROM token_weights").fetchone()[0]
+        return jsonify({"ok": True, "phase": "B 0.1", "feedback_examples": total,
+                        "learned_tokens": learned, "positive_feedback": positive,
+                        "negative_feedback": negative, "storage": "local SQLite; ephemeral on Render Free"})
+    finally:
+        conn.close()
