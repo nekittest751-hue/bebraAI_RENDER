@@ -136,11 +136,6 @@ def chat():
     return jsonify({"answer": fallback, "mode": "knowledge-base", "context_used": bool(query_with_context != message), "build": "1102"})
 
 
-@app.get("/api/health")
-def health():
-    return jsonify({"ok": True, "entries": len(DATA), "build": "1102", "context": True})
-
-
 @app.get("/api/suggest")
 def suggest():
     q = norm(request.args.get("q", "")[:120])
