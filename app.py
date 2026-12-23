@@ -124,7 +124,7 @@ def adapt_answer(answer, memories, model, history=None):
     if any(x in prefs for x in ("короткие ответы", "отвечай кратко", "коротко")):
         paragraphs = [p.strip() for p in answer.split("\n\n") if p.strip()]
         answer = "\n\n".join(paragraphs[:2])
-    if model in ("baza-1101", "baza-1102", "baza-1103") and not answer.endswith(("?", "!", ".")):
+    if model in ("baza-1101", "baza-1102", "baza-1103", "baza-1104") and not answer.endswith(("?", "!", ".")):
         answer += "."
     return answer
 
