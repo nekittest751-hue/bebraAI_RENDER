@@ -69,6 +69,7 @@ def handle(method,path,body=b"",headers=None):
     try:
         if method=="GET" and name=="status": return _json(status())
         if method=="GET" and name=="examples": return _json(dataset.all_examples(100))
+        if method=="GET" and name=="review": return _json(evaluator.review_similar())
         if method=="GET" and name=="export": return 200,"application/x-ndjson; charset=utf-8",dataset.export_jsonl().encode()
         if method=="GET" and name=="backup": return 200,"application/json; charset=utf-8",export_database().encode("utf-8")
         if method=="POST" and name=="restore":
