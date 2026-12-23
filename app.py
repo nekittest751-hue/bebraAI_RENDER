@@ -139,7 +139,10 @@ def chat():
     memories = [str(x)[:180] for x in memories[:20]]
     history = clean_history(body.get("history", []))
     model = str(body.get("model", "auto"))
-    previous_answer = next((x["text"] for x in reversed(history[:-1]) if x["role"] == "assistant"), "")\n    repeated = repeated_greeting(message, history)\n    if repeated:\n        return jsonify({"answer": repeated, "mode": "repeat-detection", "build": "1104"})
+    previous_answer = next((x["text"] for x in reversed(history[:-1]) if x["role"] == "assistant"), "")
+    repeated = repeated_greeting(message, history)
+    if repeated:
+        return jsonify({"answer": repeated, "mode": "repeat-detection", "build": "1104"})
 
     scored_current = sorted(((rank(message, entry), entry) for entry in DATA), key=lambda x: x[0], reverse=True)
     query_with_context = contextual_query(message, history)
@@ -170,7 +173,7 @@ def chat():
         })
 
     fallback = "Я пока не нашёл точного ответа в своей базе знаний. Можешь уточнить вопрос или назвать тему чуть подробнее. Я учитываю последние сообщения, но пока не подключён к полноценной языковой нейросети."
-    return jsonify({"answer": fallback, "mode": "knowledge-base", "context_used": bool(query_with_context != message), "build": "1103"})
+    return jsonify({"answer": fallback, "mode": "knowledge-base", "context_used": bool(query_with_context != message), "build": "1104"})
 
 
 @app.get("/api/suggest")
