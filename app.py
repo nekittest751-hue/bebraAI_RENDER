@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_from_directory, Response
 from pathlib import Path
 import json, re, random
 
@@ -421,103 +421,64 @@ def health():
     return jsonify({"ok": True, "entries": len(DATA), "build": "1201", "context": True, "reasoning": True})
 
 
-# ---------------- Baza Learning Machine / Phase B 0.1 ----------------
-# Local online-learning layer: feedback updates token weights used by retrieval.
-# On Render Free the local SQLite file is ephemeral unless BAZA_LEARNING_DB
-# points to a persistent mounted disk or external database.
-import os, sqlite3, time
 
-LEARNING_DB = os.environ.get("BAZA_LEARNING_DB", "/tmp/baza_learning.sqlite3")
+# ---------------- Baza Learning Machine B 0.2 ----------------
+from baza_learning import learning_api, dataset as learning_dataset, trainer as learning_trainer
+import learning_trainer as reviewed_example_trainer
 
-def learning_db():
-    conn = sqlite3.connect(LEARNING_DB, timeout=10)
-    conn.execute("""CREATE TABLE IF NOT EXISTS token_weights (
-        token TEXT PRIMARY KEY, weight REAL NOT NULL DEFAULT 0,
-        positive INTEGER NOT NULL DEFAULT 0, negative INTEGER NOT NULL DEFAULT 0
-    )""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS feedback (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, query TEXT NOT NULL,
-        concepts TEXT NOT NULL, rating INTEGER NOT NULL, created REAL NOT NULL
-    )""")
-    conn.commit()
-    return conn
-
-def learning_tokens(text):
-    return [w for w in meaningful_tokens(text) if len(w) > 2][:40]
-
-def learning_adjustment(text):
-    tokens = learning_tokens(text)
-    if not tokens:
-        return 0.0
-    conn = learning_db()
+def learned_example_answer(message):
+    """Use only positively reviewed examples; fall back safely if storage is unavailable."""
     try:
-        rows = conn.execute(
-            "SELECT token, weight FROM token_weights WHERE token IN (%s)" %
-            ",".join("?" for _ in tokens), tokens
-        ).fetchall()
-        weights = {token: weight for token, weight in rows}
-        return sum(weights.get(token, 0.0) for token in tokens) / max(1, len(tokens))
-    finally:
-        conn.close()
+        rows = [row for row in learning_dataset.all_examples(500) if int(row.get("label", 1)) > 0]
+        examples = [{
+            "query": row["question"], "answer": row["answer"],
+            "context": row.get("context", ""), "category": row.get("category", "общее"),
+            "tags": [], "source": row.get("source", "manual")
+        } for row in rows]
+        index = reviewed_example_trainer.build_index(examples)
+        result = reviewed_example_trainer.answer_from_examples(message, index, min_score=0.65)
+        if result.get("found"):
+            return result["answer"], ["Проверенный пример: " + result.get("category", "общее")]
+    except Exception as exc:
+        app.logger.warning("Baza Learning retrieval unavailable: %s", exc)
+    return None, []
 
-_original_retrieve_concepts = retrieve_concepts
-def retrieve_concepts(message, limit=5):
-    hits = _original_retrieve_concepts(message, limit=limit)
-    adjustment = learning_adjustment(message)
-    if not adjustment or not hits:
-        return hits
-    return sorted(
-        [(score + adjustment, entry) for score, entry in hits],
-        key=lambda item: item[0], reverse=True
-    )
+# Preserve the knowledge base as fallback, but let trained associations reorder its results.
+_original_compose_reasoned_answer = compose_reasoned_answer
+def compose_reasoned_answer(message, history, memories):
+    learned, concepts = learned_example_answer(contextual_query(message, history))
+    if learned:
+        return adapt_answer(learned, memories, "baza-1201", history), concepts
+    try:
+        return _original_compose_reasoned_answer(message, history, memories)
+    except Exception:
+        app.logger.exception("Baza native reasoning failed")
+        return None, []
 
 @app.post("/api/learn/feedback")
 def learn_feedback():
     body = request.get_json(silent=True) or {}
-    query = str(body.get("query", "")).strip()[:1000]
+    query = str(body.get("query", "")).strip()[:2000]
+    answer = str(body.get("answer", "")).strip()[:8000]
     rating = body.get("rating")
-    concepts = body.get("concepts", [])
-    if not query or rating not in (-1, 1):
-        return jsonify({"ok": False, "error": "query and rating (-1 or 1) required"}), 400
-    if not isinstance(concepts, list):
-        concepts = []
-    conn = learning_db()
+    if not query or not answer or rating not in (-1, 1):
+        return jsonify({"ok": False, "error": "query, answer и rating (-1 или 1) обязательны"}), 400
     try:
-        conn.execute(
-            "INSERT INTO feedback(query, concepts, rating, created) VALUES(?,?,?,?)",
-            (query, json.dumps([str(x)[:100] for x in concepts[:8]], ensure_ascii=False), rating, time.time())
-        )
-        tokens = learning_tokens(query)
-        # Small bounded online update; repeated feedback gradually changes ranking.
-        for token in tokens:
-            row = conn.execute("SELECT weight, positive, negative FROM token_weights WHERE token=?", (token,)).fetchone()
-            old, pos, neg = row if row else (0.0, 0, 0)
-            delta = 0.12 if rating > 0 else -0.16
-            new = max(-2.0, min(2.0, old + delta))
-            conn.execute(
-                """INSERT INTO token_weights(token,weight,positive,negative) VALUES(?,?,?,?)
-                   ON CONFLICT(token) DO UPDATE SET weight=excluded.weight,
-                   positive=excluded.positive, negative=excluded.negative""",
-                (token, new, pos + (1 if rating > 0 else 0), neg + (1 if rating < 0 else 0))
-            )
-        conn.commit()
-        total = conn.execute("SELECT COUNT(*) FROM feedback").fetchone()[0]
-        learned = conn.execute("SELECT COUNT(*) FROM token_weights").fetchone()[0]
-        return jsonify({"ok": True, "feedback_count": total, "learned_tokens": learned,
-                        "message": "Обратная связь учтена: веса поиска обновлены."})
-    finally:
-        conn.close()
+        added = learning_api.record_feedback(query, answer, rating > 0)
+        return jsonify({"ok": True, "added": added, "message": "Оценка добавлена в обучающие примеры."})
+    except Exception as exc:
+        app.logger.exception("Baza Learning feedback save failed")
+        return jsonify({"ok": False, "error": "Не удалось сохранить оценку. Проверь DATABASE_URL."}), 503
 
-@app.get("/api/learn/status")
-def learning_status():
-    conn = learning_db()
-    try:
-        total = conn.execute("SELECT COUNT(*) FROM feedback").fetchone()[0]
-        learned = conn.execute("SELECT COUNT(*) FROM token_weights").fetchone()[0]
-        positive = conn.execute("SELECT COALESCE(SUM(positive),0) FROM token_weights").fetchone()[0]
-        negative = conn.execute("SELECT COALESCE(SUM(negative),0) FROM token_weights").fetchone()[0]
-        return jsonify({"ok": True, "phase": "B 0.1", "feedback_examples": total,
-                        "learned_tokens": learned, "positive_feedback": positive,
-                        "negative_feedback": negative, "storage": "local SQLite; ephemeral on Render Free"})
-    finally:
-        conn.close()
+@app.route("/learn", methods=["GET"])
+def learning_dashboard():
+    code, content_type, data = learning_api.handle("GET", "/learn")
+    return Response(data, status=code, content_type=content_type)
+
+@app.route("/api/learn/v2/<path:rest>", methods=["GET", "POST", "DELETE"])
+def learning_v2_api(rest):
+    code, content_type, data = learning_api.handle(
+        request.method, request.path, request.get_data(), dict(request.headers)
+    )
+    return Response(data, status=code, content_type=content_type)
+
