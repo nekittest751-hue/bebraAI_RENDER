@@ -23,6 +23,38 @@ def status():
     out["concepts"]=out["history"][0]["concepts"] if out["history"] else 0
     return out
 
+
+def restore_database(payload):
+    if not isinstance(payload, dict) or payload.get("format") != "baza-learning-backup-v1":
+        raise ValueError("Неподдерживаемый формат резервной копии")
+    tables = payload.get("tables")
+    required = ("bl_examples", "bl_weights", "bl_history")
+    if not isinstance(tables, dict) or any(not isinstance(tables.get(t), list) for t in required):
+        raise ValueError("В резервной копии отсутствуют таблицы")
+    limits = {"bl_examples": 50000, "bl_weights": 200000, "bl_history": 10000}
+    columns = {
+        "bl_examples": ("id","question","answer","context","category","label","source","hash","created"),
+        "bl_weights": ("q","a","w"),
+        "bl_history": ("id","examples","concepts","params","changed","loss","created")
+    }
+    for table in required:
+        if len(tables[table]) > limits[table]:
+            raise ValueError("Слишком много записей в " + table)
+        for row in tables[table]:
+            if not isinstance(row, dict) or any(k not in columns[table] for k in row):
+                raise ValueError("Некорректная запись в " + table)
+    with db() as run:
+        for table in required:
+            run("DELETE FROM " + table)
+            for row in tables[table]:
+                keys = list(row.keys())
+                if keys:
+                    marks = ",".join("?" for _ in keys)
+                    run("INSERT INTO " + table + " (" + ",".join(keys) + ") VALUES (" + marks + ")", tuple(row[k] for k in keys))
+        for table in ("bl_examples", "bl_history"):
+            run("UPDATE sqlite_sequence SET seq=(SELECT COALESCE(MAX(id),0) FROM " + table + ") WHERE name=?", (table,))
+    return {t: len(tables[t]) for t in required}
+
 def handle(method,path,body=b"",headers=None):
     method,path=method.upper(),path.split("?")[0].rstrip("/")
     if method=="GET" and path=="/learn": return 200,"text/html; charset=utf-8",PAGE.read_bytes()
@@ -36,6 +68,9 @@ def handle(method,path,body=b"",headers=None):
         if method=="GET" and name=="examples": return _json(dataset.all_examples(100))
         if method=="GET" and name=="export": return 200,"application/x-ndjson; charset=utf-8",dataset.export_jsonl().encode()
         if method=="GET" and name=="backup": return 200,"application/json; charset=utf-8",export_database().encode("utf-8")
+        if method=="POST" and name=="restore":
+            restored = restore_database(json.loads(body.decode("utf-8-sig")))
+            return _json({"restored": restored})
         if method=="DELETE" and name.startswith("examples/"): return _json({"deleted":dataset.delete(name.split("/")[1])})
         if method=="POST" and name=="import": return _json(dataset.import_jsonl(body.decode("utf-8-sig")))
         if method=="POST" and name=="examples":
