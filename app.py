@@ -112,7 +112,8 @@ def chat():
         memories = []
     memories = [str(x)[:180] for x in memories[:20]]
     history = clean_history(body.get("history", []))
-    model = str(body.get("model", "auto"))\n    previous_answer = next((x["text"] for x in reversed(history[:-1]) if x["role"] == "assistant"), "")
+    model = str(body.get("model", "auto"))
+    previous_answer = next((x["text"] for x in reversed(history[:-1]) if x["role"] == "assistant"), "")
 
     scored_current = sorted(((rank(message, entry), entry) for entry in DATA), key=lambda x: x[0], reverse=True)
     query_with_context = contextual_query(message, history)
@@ -125,7 +126,8 @@ def chat():
         selected = scored_context[0][1]
 
     if selected:
-        options = [x for x in selected["answers"] if x.strip() != previous_answer.strip()]\n        answer = random.choice(options or selected["answers"])
+        options = [x for x in selected["answers"] if x.strip() != previous_answer.strip()]
+        answer = random.choice(options or selected["answers"])
         t = norm(message)
         if any(x in t for x in ("короче", "кратко", "коротко")):
             answer = answer.split("\n\n")[0]
