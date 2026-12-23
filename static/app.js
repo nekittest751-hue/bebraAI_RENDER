@@ -28,6 +28,15 @@ function markdown(src){
   .replace(/`([^`]+)`/g,"<code>$1</code>");
 }
 function add(role,text,artifact=null){let row=document.createElement("div");row.className="message "+role;let av=document.createElement("div");av.className="avatar";av.textContent="";let body=document.createElement("div"),meta=document.createElement("div"),bubble=document.createElement("div");body.className="content";meta.className="meta";meta.textContent=role==="user"?"Вы":"Baza AI";bubble.className="bubble";if(role==="user")bubble.textContent=text;else bubble.innerHTML=markdown(text);body.append(meta,bubble);
+ if(role==="assistant"){
+  const controls=document.createElement("div");controls.className="feedback-controls";
+  const query=[...history].reverse().find(x=>x.role==="user")?.text||"";
+  [["1","Полезно"],["-1","Не помогло"]].forEach(([rating,label])=>{
+   const btn=document.createElement("button");btn.type="button";btn.textContent=label;
+   btn.onclick=async()=>{btn.disabled=true;try{const r=await fetch("/api/learn/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query,rating:Number(rating),concepts:[]})});const d=await r.json();btn.textContent=d.ok?"Учтено":"Ошибка"}catch{btn.textContent="Нет связи"}};
+   controls.append(btn);
+  });body.append(controls);
+ }
  if(artifact&&artifact.type==="svg"){const box=document.createElement("div");box.className="artifact";const head=document.createElement("div");head.className="artifact-head";const label=document.createElement("span");label.textContent="SVG · векторная иллюстрация";const btn=document.createElement("button");btn.textContent="Скачать SVG";btn.onclick=()=>downloadArtifact(artifact.content,artifact.filename||"baza-art.svg","image/svg+xml");head.append(label,btn);const frame=document.createElement("iframe");frame.setAttribute("sandbox","");frame.srcdoc=artifact.content;box.append(head,frame);body.append(box)}
  if(artifact&&artifact.type==="code"){const box=document.createElement("div");box.className="artifact";const head=document.createElement("div");head.className="artifact-head";const label=document.createElement("span");label.textContent=(artifact.language||"code").toUpperCase()+" · "+(artifact.filename||"project");const btn=document.createElement("button");btn.textContent="Скачать код";btn.onclick=()=>downloadArtifact(artifact.content,artifact.filename||"code.txt","text/plain");head.append(label,btn);const pre=document.createElement("pre");const code=document.createElement("code");code.textContent=artifact.content;pre.append(code);box.append(head,pre);body.append(box)}
  row.append(body);messages.append(row);chat.scrollTop=chat.scrollHeight}
