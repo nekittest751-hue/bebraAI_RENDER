@@ -71,8 +71,8 @@ def normalize_example(raw: dict) -> Dict[str, object]:
 def example_fingerprint(example: dict) -> str:
     """Stable deduplication key independent of optional metadata."""
     normalized = normalize_example(example)
-    query = re.sub(r"\\s+", " ", normalized["query"].casefold())
-    answer = re.sub(r"\\s+", " ", normalized["answer"].casefold())
+    query = re.sub(r"\s+", " ", normalized["query"].casefold())
+    answer = re.sub(r"\s+", " ", normalized["answer"].casefold())
     return query + "\\0" + answer
 
 
@@ -114,8 +114,10 @@ def export_jsonl(examples: Iterable[dict]) -> str:
 
 def merge_examples(existing: Iterable[dict], incoming: Iterable[dict]) -> Dict[str, object]:
     """Merge by query+answer, preserving existing records on duplicates."""
+    existing_rows = list(existing)
+    incoming_rows = list(incoming)
     merged, seen = [], set()
-    for raw in list(existing) + list(incoming):
+    for raw in existing_rows + incoming_rows:
         item = normalize_example(raw)
         fingerprint = example_fingerprint(item)
         if fingerprint in seen:
@@ -124,6 +126,6 @@ def merge_examples(existing: Iterable[dict], incoming: Iterable[dict]) -> Dict[s
         merged.append(item)
     return {
         "examples": merged,
-        "added": max(0, len(merged) - len(list(existing))) if not isinstance(existing, list) else max(0, len(merged) - len(existing)),
+        "added": max(0, len(merged) - len(existing_rows)),
         "total": len(merged),
     }
