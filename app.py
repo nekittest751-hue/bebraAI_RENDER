@@ -302,65 +302,102 @@ def goal_plan(prompt):
     return "Я понял цель: **" + p[:180] + "**\\n\\nПредлагаю такой план:\\n" + "\\n".join(f"{i+1}. {step}" for i, step in enumerate(steps)) + "\\n\\nНачнём с первого проверяемого этапа. Если есть конкретные ограничения, добавь их в чат."
 
 
+
+# ---------------- Baza 1.0 / 1201 Native Reasoning ----------------
+STOP_WORDS = set("а без бы в во вы где да для до если есть же за и из или как когда кто ли мне мы на над не нет ни но о об он она они оно от по под при про с со так там то ты у уже что чтобы я хочу можно нужно".split())
+
+def meaningful_tokens(text):
+    return [w for w in norm(text).split() if len(w) > 2 and w not in STOP_WORDS]
+
+def retrieve_concepts(message, limit=5):
+    q = set(meaningful_tokens(message))
+    scored = []
+    for entry in DATA:
+        title = set(meaningful_tokens(entry.get("title", "")))
+        triggers = set()
+        exact = 0
+        for trigger in entry.get("triggers", []):
+            t = norm(trigger)
+            if t and t in norm(message): exact = max(exact, 1)
+            triggers.update(meaningful_tokens(trigger))
+        overlap = len(q & (title | triggers))
+        score = max(connected_rank(message, entry), rank(message, entry), overlap * 2.0 + exact * 4)
+        if score >= 2.2: scored.append((score, entry))
+    scored.sort(key=lambda x:x[0], reverse=True)
+    out, seen = [], set()
+    for score, entry in scored:
+        title = entry.get("title", "")
+        if title not in seen:
+            out.append((score, entry)); seen.add(title)
+        if len(out) >= limit: break
+    return out
+
+def text_sentences(text):
+    return [x.strip(" -*") for x in re.split(r"(?<=[.!?])\s+|\n+", text) if len(x.strip()) > 18]
+
+def compose_reasoned_answer(message, history, memories):
+    query = contextual_query(message, history)
+    hits = retrieve_concepts(query, 5)
+    if not hits: return None, []
+    primary = hits[0][1]
+    if len(hits) == 1:
+        previous = next((x["text"] for x in reversed(history[:-1]) if x["role"]=="assistant"), "")
+        choices = [x for x in primary.get("answers",[]) if x.strip()!=previous.strip()]
+        answer = random.choice(choices or primary.get("answers", [""]))
+        return adapt_answer(answer, memories, "baza-1201", history), [primary.get("title","")]
+    compare = any(x in norm(message) for x in ("сравни","разница между","чем отличается","отличие"))
+    if compare:
+        blocks=[]
+        for _, entry in hits[:2]:
+            raw=random.choice(entry.get("answers",[""]))
+            parts=text_sentences(raw)
+            blocks.append("**"+entry.get("title","Тема")+"**\n"+(" ".join(parts[:2]) if parts else raw))
+        answer="\n\n".join(blocks)+"\n\n**Вывод:** это связанные, но разные понятия. Выбор зависит от конкретной задачи; имеющихся сведений недостаточно, чтобы объявить одно универсально лучшим."
+    else:
+        blocks=[]
+        for _, entry in hits[:3]:
+            raw=random.choice(entry.get("answers",[""]))
+            parts=text_sentences(raw)
+            fact=" ".join(parts[:3]) if parts else raw.strip()
+            if fact: blocks.append("**"+entry.get("title","Тема")+":** "+fact)
+        answer="\n\n".join(blocks)
+        t=norm(message)
+        if any(x in t for x in ("по шагам","пошагово","инструкция","как создать","как сделать")):
+            answer+="\n\n**Порядок работы:**\n1. Определи нужный результат.\n2. Подготовь компоненты, описанные выше.\n3. Собери решение по этапам.\n4. Проверь каждый этап отдельно."
+        else:
+            answer+="\n\nЯ объединил сведения из нескольких связанных тем. Если вопрос требует точных деталей, которых нет в локальной базе, я не буду их додумывать."
+    return adapt_answer(answer, memories, "baza-1201", history), [e.get("title","") for _,e in hits[:3]]
+
+def reasoning_fallback(message):
+    if len(meaningful_tokens(message))>=2:
+        return "Я разобрал запрос на ключевые понятия, но в локальной базе пока нет достаточных фактов для уверенного ответа. Уточни контекст или добавь нужные сведения — я не буду выдумывать факты."
+    return "Пока не хватает контекста. Опиши задачу подробнее: что уже есть и какой результат нужен?"
+
+
 @app.post("/api/chat")
 def chat():
-    body = request.get_json(silent=True) or {}
-    message = str(body.get("message", "")).strip()[:1000]
-    memories = body.get("memory", [])
-    if not isinstance(memories, list):
-        memories = []
-    memories = [str(x)[:180] for x in memories[:20]]
-    history = clean_history(body.get("history", []))
-    model = str(body.get("model", "baza-1200"))
-
-    # The archived 1104 model keeps its original behavior.
-    if model == "baza-1104":
-        return chat_legacy()
-
-    repeated = repeated_greeting(message, history)
-    if repeated:
-        return jsonify({"answer": repeated, "mode": "repeat-detection", "build": "1200"})
-
-    low = message.lower()
-    if any(x in low for x in ("нарисуй", "создай картинку", "сделай картинку", "изобрази", "сгенерируй изображение", "сделай изображение")):
-        svg = make_svg(message)
-        return jsonify({
-            "answer": "Создал векторную иллюстрацию по твоему запросу. Её можно открыть и сохранить в формате SVG.",
-            "artifact": {"type": "svg", "content": svg, "filename": "baza-art.svg"},
-            "mode": "visual-engine", "build": "1200"
-        })
-
-    if any(x in low for x in ("напиши код", "создай код", "сделай сайт", "напиши программу", "сгенерируй html", "создай html", "напиши html", "напиши python", "сделай приложение")):
-        artifact = make_code(message)
-        return jsonify({
-            "answer": "Подготовил стартовый код. Это рабочая основа, которую можно скачать и дорабатывать под точное техническое задание.",
-            "artifact": artifact, "mode": "code-engine", "build": "1200"
-        })
-
-    if any(x in low for x in ("помоги достичь", "хочу создать", "хочу сделать", "моя цель", "план разработки", "составь план", "помоги спланировать")):
-        return jsonify({"answer": goal_plan(message), "mode": "goal-engine", "build": "1200"})
-
-    # Keep curated answers as the first source, but use expanded word associations.
-    query = contextual_query(message, history)
-    scored = sorted(((connected_rank(query, entry), entry) for entry in DATA), key=lambda x: x[0], reverse=True)
-    if scored and scored[0][0] >= 2.2:
-        entry = scored[0][1]
-        previous = next((x["text"] for x in reversed(history[:-1]) if x["role"] == "assistant"), "")
-        choices = [x for x in entry["answers"] if x.strip() != previous.strip()] or entry["answers"]
-        answer = random.choice(choices)
-        return jsonify({
-            "answer": adapt_answer(answer, memories, model, history),
-            "mode": "knowledge-engine", "topic": entry.get("title", ""),
-            "context_used": query != message, "build": "1200"
-        })
-
-    if any(w in low for w in ("цель", "план", "хочу", "сделать", "создать", "научиться", "разработать")):
-        return jsonify({"answer": goal_plan(message), "mode": "goal-engine", "build": "1200"})
-
-    return jsonify({
-        "answer": "Я пока не нашёл достаточно точного знания для уверенного ответа. Могу помочь составить план, подготовить базовый код или создать SVG-иллюстрацию. Уточни, какого результата ты хочешь добиться.",
-        "mode": "intent-engine", "build": "1200"
-    })
+    body=request.get_json(silent=True) or {}
+    message=str(body.get("message","")).strip()[:1000]
+    memories=body.get("memory",[])
+    if not isinstance(memories,list): memories=[]
+    memories=[str(x)[:180] for x in memories[:20]]
+    history=clean_history(body.get("history",[]))
+    model=str(body.get("model","baza-1201"))
+    if model=="baza-1104": return chat_legacy()
+    if not message: return jsonify({"answer":"Напиши вопрос или опиши задачу.","mode":"reasoning","build":"1201"})
+    repeated=repeated_greeting(message,history)
+    if repeated: return jsonify({"answer":repeated,"mode":"reasoning","build":"1201"})
+    low=message.lower()
+    if any(x in low for x in ("нарисуй","создай картинку","сделай картинку","изобрази","сгенерируй изображение","сделай изображение")):
+        return jsonify({"answer":"Подготовил SVG по шаблонному визуальному движку. Это не нейросеть генерации изображений.","artifact":{"type":"svg","content":make_svg(message),"filename":"baza-art.svg"},"mode":"visual-engine","build":"1201"})
+    if any(x in low for x in ("напиши код","создай код","сделай сайт","напиши программу","сгенерируй html","создай html","напиши html","напиши python","сделай приложение")):
+        return jsonify({"answer":"Подготовил стартовый шаблон кода. Сложные требования можно уточнять и дорабатывать по этапам.","artifact":make_code(message),"mode":"code-engine","build":"1201"})
+    if any(x in low for x in ("помоги достичь","хочу создать","хочу сделать","моя цель","план разработки","составь план","помоги спланировать")):
+        return jsonify({"answer":goal_plan(message),"mode":"goal-engine","build":"1201"})
+    answer, concepts=compose_reasoned_answer(message,history,memories)
+    if answer:
+        return jsonify({"answer":answer,"mode":"native-reasoning","concepts":concepts,"context_used":contextual_query(message,history)!=message,"build":"1201"})
+    return jsonify({"answer":reasoning_fallback(message),"mode":"reasoning-fallback","build":"1201"})
 
 
 @app.get("/api/suggest")
@@ -381,4 +418,4 @@ def suggest():
 
 @app.get("/api/health")
 def health():
-    return jsonify({"ok": True, "entries": len(DATA), "build": "1200", "context": True})
+    return jsonify({"ok": True, "entries": len(DATA), "build": "1201", "context": True, "reasoning": True})
