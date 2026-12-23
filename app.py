@@ -28,6 +28,11 @@ def rank(message, entry):
             best = max(best, 6 * overlap)
     return best
 
+@app.get("/")
+def index():
+    return send_from_directory(app.static_folder, "index.html")
+
+
 SYSTEM_CONTEXT = """
 Ты — Baza AI, универсальный русскоязычный помощник.
 Отвечай естественно, честно и по делу. Учитывай историю диалога и доступную память.
