@@ -40,6 +40,19 @@ class LearningTrainerTests(unittest.TestCase):
         self.assertTrue(result["found"])
         self.assertEqual(result["answer"], self.examples[0]["answer"])
 
+    def test_combines_close_examples_from_same_category(self):
+        examples = [
+            {"query": "Как сделать сайт на HTML?", "answer": "HTML задаёт структуру страницы.", "category": "web"},
+            {"query": "Как создать HTML страницу?", "answer": "CSS отвечает за оформление страницы.", "category": "web"},
+            {"query": "Как ухаживать за растением?", "answer": "Растению нужны свет и вода.", "category": "plants"},
+        ]
+        index = build_index(examples)
+        result = answer_from_examples("Как создать сайт HTML страницу?", index, min_score=0.1)
+        self.assertTrue(result["found"])
+        self.assertGreaterEqual(result["sources"], 2)
+        self.assertIn("HTML задаёт структуру", result["answer"])
+        self.assertIn("CSS отвечает за оформление", result["answer"])
+
     def test_unrelated_query_does_not_force_answer(self):
         result = answer_from_examples("Почему идёт дождь?", self.index)
         self.assertFalse(result["found"])
