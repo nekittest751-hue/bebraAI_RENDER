@@ -4,3 +4,7 @@
 .artifact-head button{border:1px solid #dfe2e6;background:#fff;border-radius:8px;padding:7px 10px;cursor:pointer;color:#333}
 .artifact iframe{display:block;width:100%;height:280px;border:0;background:#f7f7f7}
 .artifact pre{margin:0;padding:14px;max-height:360px;overflow:auto;background:#fafafa;font:12px/1.6 ui-monospace,monospace;white-space:pre}
+
+.feedback-controls{display:flex;gap:8px;margin-top:8px}
+.feedback-controls button{border:1px solid #e2e4e8;background:#fff;color:#666;border-radius:8px;padding:5px 9px;font-size:11px;cursor:pointer}
+.feedback-controls button:disabled{opacity:.65;cursor:default}
