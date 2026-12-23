@@ -39,7 +39,7 @@ class LearningDatasetTests(unittest.TestCase):
 
     def test_import_reports_bad_lines_and_skips_duplicates(self):
         row = export_jsonl([self.example]).strip()
-        result = import_jsonl(row + "\\nnot-json\\n" + row)
+        result = import_jsonl(row + "\nnot-json\n" + row)
         self.assertEqual(result["valid_count"], 1)
         self.assertEqual(result["error_count"], 1)
         self.assertEqual(result["errors"][0]["line"], 2)
