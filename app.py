@@ -60,9 +60,9 @@ def chat():
     scored = sorted(((rank(message, entry), entry) for entry in DATA), key=lambda x: x[0], reverse=True)
     if scored and scored[0][0] >= 2.2:
         answer = random.choice(scored[0][1]["answers"])
-        return jsonify({"answer": adapt_answer(answer, memories, model), "mode": "knowledge-base", "build": "1100"})
+        return jsonify({"answer": adapt_answer(answer, memories, model), "mode": "knowledge-base", "build": "1101"})
     fallback = "Я пока не нашёл точного совпадения в своей базе знаний. Попробуй переформулировать вопрос или уточнить, что именно нужно. Можешь также попросить меня запомнить предпочтение — память хранится только в этом браузере."
-    return jsonify({"answer": fallback, "mode": "knowledge-base", "build": "1100"})
+    return jsonify({"answer": fallback, "mode": "knowledge-base", "build": "1101"})
 
 @app.get("/api/suggest")
 def suggest():
@@ -82,4 +82,4 @@ def suggest():
 
 @app.get("/api/health")
 def health():
-    return jsonify({"ok": True, "entries": len(DATA), "build": "1100"})
+    return jsonify({"ok": True, "entries": len(DATA), "build": "1101"})
