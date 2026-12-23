@@ -7,7 +7,7 @@ app = Flask(__name__, static_folder="static")
 DATA = json.loads((BASE / "knowledge.json").read_text(encoding="utf-8"))
 
 def norm(value):
-    return re.sub(r"[^a-zа-я0-9+#.\\s]", " ", str(value).lower().replace("ё", "е")).strip()
+    return re.sub(r"[^a-zа-я0-9+#.\s]", " ", str(value).lower().replace("ё", "е")).strip()
 
 def rank(message, entry):
     msg = norm(message)
@@ -34,8 +34,8 @@ def adapt_answer(answer, memories, model):
     if any(x in prefs for x in ("объясняй просто", "простыми словами", "проще")):
         answer = answer.replace("взаимодействие", "влияние").replace("процедурно генерируемым", "создаваемым автоматически")
     if any(x in prefs for x in ("короткие ответы", "отвечай кратко", "коротко")):
-        paragraphs = [p.strip() for p in answer.split("\\n\\n") if p.strip()]
-        answer = "\\n\\n".join(paragraphs[:2])
+        paragraphs = [p.strip() for p in answer.split("\n\n") if p.strip()]
+        answer = "\n\n".join(paragraphs[:2])
     if model == "baza-1100" and not answer.endswith(("?", "!", ".")):
         answer += "."
     return answer
