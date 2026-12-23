@@ -1,7 +1,7 @@
 """Flask-independent learning API and admin dashboard."""
 import hmac,json,os,pathlib,threading
 from . import dataset,trainer,evaluator
-from .learning_memory import db
+from .learning_memory import db, export_database
 PAGE=pathlib.Path(__file__).with_name("dashboard.html")
 P="/api/learn/v2/"
 _train_lock=threading.Lock()
@@ -34,7 +34,7 @@ def handle(method,path,body=b"",headers=None):
     try:
         if method=="GET" and name=="status": return _json(status())
         if method=="GET" and name=="examples": return _json(dataset.all_examples(100))
-        if method=="GET" and name=="export": return 200,"application/x-ndjson; charset=utf-8",dataset.export_jsonl().encode()
+        if method=="GET" and name=="export": return 200,"application/x-ndjson; charset=utf-8",dataset.export_jsonl().encode()\n        if method=="GET" and name=="backup": return 200,"application/json; charset=utf-8",export_database().encode("utf-8")
         if method=="DELETE" and name.startswith("examples/"): return _json({"deleted":dataset.delete(name.split("/")[1])})
         if method=="POST" and name=="import": return _json(dataset.import_jsonl(body.decode("utf-8-sig")))
         if method=="POST" and name=="examples":
