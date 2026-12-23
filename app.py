@@ -129,8 +129,7 @@ def adapt_answer(answer, memories, model, history=None):
     return answer
 
 
-@app.post("/api/chat")
-def chat():
+def chat_legacy():
     body = request.get_json(silent=True) or {}
     message = str(body.get("message", "")).strip()[:1000]
     memories = body.get("memory", [])
@@ -176,6 +175,194 @@ def chat():
     return jsonify({"answer": fallback, "mode": "knowledge-base", "context_used": bool(query_with_context != message), "build": "1104"})
 
 
+
+# ---------------- Baza 1.0 / 1200 engines ----------------
+import html as html_lib
+
+SYNONYMS = {
+    "сайт": ["вебсайт", "страница", "вебстраница", "веб"],
+    "компьютер": ["пк", "комп", "ноутбук", "машина"],
+    "оперативная": ["озу", "оперативка", "ram"],
+    "телефон": ["смартфон", "мобильник", "мобила"],
+    "картинка": ["изображение", "рисунок", "иллюстрация", "арт"],
+    "создать": ["сделать", "разработать", "сгенерировать", "построить"],
+    "объяснить": ["рассказать", "пояснить", "разобрать"],
+    "программа": ["приложение", "софт", "скрипт"],
+}
+WORD_TO_ROOT = {alias: root for root, aliases in SYNONYMS.items() for alias in aliases}
+
+
+def expand_words(text):
+    words = norm(text).split()
+    expanded = set(words)
+    for word in words:
+        if word in WORD_TO_ROOT:
+            expanded.add(WORD_TO_ROOT[word])
+        for root, aliases in SYNONYMS.items():
+            if word == root or word in aliases:
+                expanded.update([root] + aliases)
+    return expanded
+
+
+def connected_rank(message, entry):
+    query_words = expand_words(message)
+    best = rank(message, entry)
+    for trigger in entry.get("triggers", []):
+        trigger_words = expand_words(trigger)
+        useful = {w for w in trigger_words if len(w) > 2}
+        if useful:
+            overlap = len(query_words & useful) / len(useful)
+            best = max(best, overlap * 7.5)
+    return best
+
+
+def make_svg(prompt):
+    p = prompt.lower()
+    title = html_lib.escape(prompt[:70] or "Baza AI artwork")
+    if any(w in p for w in ("космос", "space", "галактик", "звезд")):
+        bg, accent = "#10152e", "#a9b8ff"
+        shapes = ''.join(
+            f'<circle cx="{(i*83+37)%760}" cy="{(i*47+29)%430}" r="{2+(i%4)}" fill="#fff" opacity="{0.45+(i%5)*0.1}"/>'
+            for i in range(38)
+        ) + '<circle cx="570" cy="210" r="95" fill="#7d69d8" opacity=".8"/><circle cx="535" cy="180" r="95" fill="#10152e"/><ellipse cx="570" cy="230" rx="170" ry="38" fill="none" stroke="#a9b8ff" stroke-width="9" opacity=".7" transform="rotate(-18 570 230)"/>'
+    elif any(w in p for w in ("море", "океан", "пляж", "закат")):
+        bg, accent = "#ffb36b", "#147d91"
+        shapes = '<circle cx="600" cy="145" r="65" fill="#fff0b0"/><path d="M0 245 Q180 205 360 245 T760 245 V450 H0Z" fill="#147d91"/><path d="M0 310 Q180 270 360 310 T760 310 V450 H0Z" fill="#07596f"/><path d="M0 365 Q180 330 360 365 T760 365 V450 H0Z" fill="#063e58"/>'
+    elif any(w in p for w in ("лес", "природ", "горы", "гора")):
+        bg, accent = "#b9e2d0", "#245b51"
+        shapes = '<circle cx="610" cy="100" r="48" fill="#fff2b0"/><path d="M0 330 L180 95 350 330Z" fill="#6c9889"/><path d="M220 340 L470 70 730 340Z" fill="#416f65"/><path d="M400 330 L600 145 790 330Z" fill="#2c5d53"/><path d="M0 330 Q180 270 370 345 T760 320 V450 H0Z" fill="#245b51"/>'
+    else:
+        bg, accent = "#f0eaff", "#6953c7"
+        shapes = '<circle cx="580" cy="180" r="115" fill="#c6b8ff"/><circle cx="580" cy="180" r="75" fill="#8d78e8"/><rect x="110" y="115" width="170" height="170" rx="34" fill="#fff" opacity=".9" transform="rotate(-12 195 200)"/><path d="M145 235 L195 145 245 235Z" fill="#9d8ae9"/><circle cx="390" cy="300" r="58" fill="#f3a8c8"/>'
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="760" height="450" viewBox="0 0 760 450">
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="{bg}"/><stop offset="1" stop-color="{accent}"/></linearGradient></defs>
+<rect width="760" height="450" rx="28" fill="url(#bg)"/>{shapes}
+<text x="34" y="405" fill="{('#ffffff' if 'космос' in p else '#23313a')}" font-family="Arial,sans-serif" font-size="17" opacity=".82">{title}</text></svg>'''
+    return svg
+
+
+def make_code(prompt):
+    p = prompt.lower()
+    if any(w in p for w in ("html", "сайт", "страниц", "веб")):
+        code = """<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Мой проект</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;
+    font:16px Arial;background:#f4f5f8;color:#202124}
+    main{max-width:560px;padding:32px;border-radius:20px;background:white;
+    box-shadow:0 12px 40px #18204418}button{padding:12px 18px;border:0;border-radius:10px;
+    background:#222;color:white;cursor:pointer}
+  </style>
+</head>
+<body><main><h1>Мой первый сайт</h1><p>Это стартовая страница проекта.</p>
+<button id="action">Нажми меня</button></main>
+<script>document.querySelector('#action').onclick=()=>alert('Работает!');</script></body>
+</html>"""
+        lang = "html"
+    elif "python" in p or "питон" in p:
+        code = """def main():
+    name = input("Как тебя зовут? ").strip()
+    if not name:
+        name = "друг"
+    print(f"Привет, {name}! Программа работает.")
+
+
+if __name__ == "__main__":
+    main()
+"""
+        lang = "python"
+    else:
+        code = """// Стартовый JavaScript
+function main() {
+  const message = "Привет! Проект запущен.";
+  console.log(message);
+}
+
+main();
+"""
+        lang = "javascript"
+    return {"type": "code", "language": lang, "content": code, "filename": "index." + {"html":"html","python":"py","javascript":"js"}[lang]}
+
+
+def goal_plan(prompt):
+    p = prompt.strip()
+    steps = [
+        "Уточнить конечный результат и ограничения.",
+        "Разбить задачу на небольшие проверяемые этапы.",
+        "Выполнить первый этап и проверить результат.",
+        "Исправить проблемы, затем перейти к следующему этапу.",
+        "Проверить итог по исходной цели."
+    ]
+    if any(w in p.lower() for w in ("сайт", "веб", "html", "приложен")):
+        steps = ["Определить страницы и основные функции.", "Собрать структуру интерфейса.", "Реализовать логику и сохранение данных.", "Проверить мобильную версию и ошибки.", "Опубликовать проект и проверить доступность."]
+    return "Я понял цель: **" + p[:180] + "**\\n\\nПредлагаю такой план:\\n" + "\\n".join(f"{i+1}. {step}" for i, step in enumerate(steps)) + "\\n\\nНачнём с первого проверяемого этапа. Если есть конкретные ограничения, добавь их в чат."
+
+
+@app.post("/api/chat")
+def chat():
+    body = request.get_json(silent=True) or {}
+    message = str(body.get("message", "")).strip()[:1000]
+    memories = body.get("memory", [])
+    if not isinstance(memories, list):
+        memories = []
+    memories = [str(x)[:180] for x in memories[:20]]
+    history = clean_history(body.get("history", []))
+    model = str(body.get("model", "baza-1200"))
+
+    # The archived 1104 model keeps its original behavior.
+    if model == "baza-1104":
+        return chat_legacy()
+
+    repeated = repeated_greeting(message, history)
+    if repeated:
+        return jsonify({"answer": repeated, "mode": "repeat-detection", "build": "1200"})
+
+    low = message.lower()
+    if any(x in low for x in ("нарисуй", "создай картинку", "сделай картинку", "изобрази", "сгенерируй изображение", "сделай изображение")):
+        svg = make_svg(message)
+        return jsonify({
+            "answer": "Создал векторную иллюстрацию по твоему запросу. Её можно открыть и сохранить в формате SVG.",
+            "artifact": {"type": "svg", "content": svg, "filename": "baza-art.svg"},
+            "mode": "visual-engine", "build": "1200"
+        })
+
+    if any(x in low for x in ("напиши код", "создай код", "сделай сайт", "напиши программу", "сгенерируй html", "создай html", "напиши html", "напиши python", "сделай приложение")):
+        artifact = make_code(message)
+        return jsonify({
+            "answer": "Подготовил стартовый код. Это рабочая основа, которую можно скачать и дорабатывать под точное техническое задание.",
+            "artifact": artifact, "mode": "code-engine", "build": "1200"
+        })
+
+    if any(x in low for x in ("помоги достичь", "хочу создать", "хочу сделать", "моя цель", "план разработки", "составь план", "помоги спланировать")):
+        return jsonify({"answer": goal_plan(message), "mode": "goal-engine", "build": "1200"})
+
+    # Keep curated answers as the first source, but use expanded word associations.
+    query = contextual_query(message, history)
+    scored = sorted(((connected_rank(query, entry), entry) for entry in DATA), key=lambda x: x[0], reverse=True)
+    if scored and scored[0][0] >= 2.2:
+        entry = scored[0][1]
+        previous = next((x["text"] for x in reversed(history[:-1]) if x["role"] == "assistant"), "")
+        choices = [x for x in entry["answers"] if x.strip() != previous.strip()] or entry["answers"]
+        answer = random.choice(choices)
+        return jsonify({
+            "answer": adapt_answer(answer, memories, model, history),
+            "mode": "knowledge-engine", "topic": entry.get("title", ""),
+            "context_used": query != message, "build": "1200"
+        })
+
+    if any(w in low for w in ("цель", "план", "хочу", "сделать", "создать", "научиться", "разработать")):
+        return jsonify({"answer": goal_plan(message), "mode": "goal-engine", "build": "1200"})
+
+    return jsonify({
+        "answer": "Я пока не нашёл достаточно точного знания для уверенного ответа. Могу помочь составить план, подготовить базовый код или создать SVG-иллюстрацию. Уточни, какого результата ты хочешь добиться.",
+        "mode": "intent-engine", "build": "1200"
+    })
+
+
 @app.get("/api/suggest")
 def suggest():
     q = norm(request.args.get("q", "")[:120])
@@ -194,4 +381,4 @@ def suggest():
 
 @app.get("/api/health")
 def health():
-    return jsonify({"ok": True, "entries": len(DATA), "build": "1103", "context": True})
+    return jsonify({"ok": True, "entries": len(DATA), "build": "1200", "context": True})
