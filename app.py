@@ -61,7 +61,7 @@ def clean_history(raw):
 
 
 def last_user_messages(history):
-    return [x["text"] for x in history if x["role"] == "user"][-4:]
+    return [x["text"] for x in history if x["role"] == "user"][-5:]
 
 
 def is_followup(message):
@@ -70,7 +70,8 @@ def is_followup(message):
     markers = (
         "а почему", "почему", "а как", "как именно", "а если", "и что",
         "что дальше", "продолжи", "подробнее", "поподробнее", "пример",
-        "приведи пример", "объясни проще", "короче", "кратко", "это почему"
+        "приведи пример", "объясни проще", "короче", "кратко", "это почему",
+        "а в телефоне", "а на компьютере", "а там", "а он", "а она"
     )
     return len(words) <= 7 or any(x in t for x in markers)
 
@@ -79,12 +80,15 @@ def contextual_query(message, history):
     if not history or not is_followup(message):
         return message
     previous = last_user_messages(history)
-    if not previous:
+    if len(previous) < 2:
         return message
-    prior = previous[-2] if len(previous) >= 2 else previous[-1]
-    if norm(prior) == norm(message):
-        return message
-    return prior + " " + message
+    prior_user = previous[-2]
+    prior_assistant = next(
+        (x["text"] for x in reversed(history[:-1]) if x["role"] == "assistant"),
+        ""
+    )
+    # Assistant's previous explanation supplies additional topic vocabulary.
+    return (prior_user + " " + prior_assistant[:500] + " " + message).strip()
 
 
 def adapt_answer(answer, memories, model, history=None):
@@ -94,7 +98,7 @@ def adapt_answer(answer, memories, model, history=None):
     if any(x in prefs for x in ("короткие ответы", "отвечай кратко", "коротко")):
         paragraphs = [p.strip() for p in answer.split("\n\n") if p.strip()]
         answer = "\n\n".join(paragraphs[:2])
-    if model in ("baza-1101", "baza-1102") and not answer.endswith(("?", "!", ".")):
+    if model in ("baza-1101", "baza-1102", "baza-1103") and not answer.endswith(("?", "!", ".")):
         answer += "."
     return answer
 
@@ -108,7 +112,7 @@ def chat():
         memories = []
     memories = [str(x)[:180] for x in memories[:20]]
     history = clean_history(body.get("history", []))
-    model = str(body.get("model", "auto"))
+    model = str(body.get("model", "auto"))\n    previous_answer = next((x["text"] for x in reversed(history[:-1]) if x["role"] == "assistant"), "")
 
     scored_current = sorted(((rank(message, entry), entry) for entry in DATA), key=lambda x: x[0], reverse=True)
     query_with_context = contextual_query(message, history)
@@ -121,7 +125,7 @@ def chat():
         selected = scored_context[0][1]
 
     if selected:
-        answer = random.choice(selected["answers"])
+        options = [x for x in selected["answers"] if x.strip() != previous_answer.strip()]\n        answer = random.choice(options or selected["answers"])
         t = norm(message)
         if any(x in t for x in ("короче", "кратко", "коротко")):
             answer = answer.split("\n\n")[0]
@@ -134,7 +138,7 @@ def chat():
             "mode": "contextual-knowledge",
             "topic": selected.get("title", ""),
             "context_used": bool(query_with_context != message),
-            "build": "1102"
+            "build": "1103"
         })
 
     fallback = "Я пока не нашёл точного ответа в своей базе знаний. Можешь уточнить вопрос или назвать тему чуть подробнее. Я учитываю последние сообщения, но пока не подключён к полноценной языковой нейросети."
@@ -159,4 +163,4 @@ def suggest():
 
 @app.get("/api/health")
 def health():
-    return jsonify({"ok": True, "entries": len(DATA), "build": "1102", "context": True})
+    return jsonify({"ok": True, "entries": len(DATA), "build": "1103", "context": True})
