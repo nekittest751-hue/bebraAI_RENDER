@@ -8,11 +8,15 @@ ENDINGS=re.compile(r"(иями|ями|ами|ого|его|ому|ему|ыми|
 LR,L2,CLIP,EPOCHS=.25,.002,3.0,12
 
 def tokens(text):
-    out=[]
+    """Return normalized words plus adjacent phrase features."""
+    words=[]
     for t in re.findall(r"[a-zа-я0-9]+",str(text).lower().replace("ё","е")):
         if t not in STOP:
-            s=ENDINGS.sub("",t); out.append(s if len(s)>=3 else t)
-    return list(dict.fromkeys(out))[:60]
+            s=ENDINGS.sub("",t)
+            words.append(s if len(s)>=3 else t)
+    words=list(dict.fromkeys(words))[:60]
+    phrases=["bg:"+a+"_"+b for a,b in zip(words,words[1:])]
+    return (words+phrases)[:119]
 
 def _score(w,q,a):
     return sum(w.get((x,y),0.0) for x in q for y in a)/math.sqrt(len(q)*len(a)) if q and a else 0.0
