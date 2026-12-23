@@ -1,0 +1,47 @@
+"""Flask-independent learning API and admin dashboard."""
+import hmac,json,os,pathlib,threading
+from . import dataset,trainer,evaluator
+from .learning_memory import db
+PAGE=pathlib.Path(__file__).with_name("dashboard.html")
+P="/api/learn/v2/"
+_train_lock=threading.Lock()
+
+def _json(data,status=200):
+    return status,"application/json; charset=utf-8",json.dumps(data,ensure_ascii=False,default=str).encode()
+
+def record_feedback(question,answer,positive):
+    return dataset.add(question,answer,label=1 if positive else -1,source="feedback")
+
+def status():
+    with db() as run:
+        one=lambda s:run(s).fetchone()[0]
+        out={"examples":one("SELECT COUNT(*) FROM bl_examples"),"params":one("SELECT COUNT(*) FROM bl_weights"),
+             "positive":one("SELECT COUNT(*) FROM bl_examples WHERE source='feedback' AND label=1"),
+             "negative":one("SELECT COUNT(*) FROM bl_examples WHERE source='feedback' AND label=-1")}
+        keys=("examples","concepts","params","changed","loss","created")
+        out["history"]=[dict(zip(keys,r)) for r in run("SELECT examples,concepts,params,changed,loss,created FROM bl_history ORDER BY id DESC LIMIT 20").fetchall()]
+    out["concepts"]=out["history"][0]["concepts"] if out["history"] else 0
+    return out
+
+def handle(method,path,body=b"",headers=None):
+    method,path=method.upper(),path.split("?")[0].rstrip("/")
+    if method=="GET" and path=="/learn": return 200,"text/html; charset=utf-8",PAGE.read_bytes()
+    if not path.startswith(P): return _json({"error":"не найдено"},404)
+    name=path[len(P):]; h={k.lower():v for k,v in (headers or {}).items()}; token=os.getenv("BAZA_ADMIN_TOKEN","")
+    if not token or not hmac.compare_digest(h.get("x-admin-token","").encode(),token.encode()):
+        return _json({"error":"нужен токен администратора (BAZA_ADMIN_TOKEN)"},401)
+    if len(body)>2_000_000: return _json({"error":"файл больше 2 МБ"},413)
+    try:
+        if method=="GET" and name=="status": return _json(status())
+        if method=="GET" and name=="examples": return _json(dataset.all_examples(100))
+        if method=="GET" and name=="export": return 200,"application/x-ndjson; charset=utf-8",dataset.export_jsonl().encode()
+        if method=="DELETE" and name.startswith("examples/"): return _json({"deleted":dataset.delete(name.split("/")[1])})
+        if method=="POST" and name=="import": return _json(dataset.import_jsonl(body.decode("utf-8-sig")))
+        if method=="POST" and name=="examples":
+            d=json.loads(body); return _json({"added":dataset.add(d["question"],d["answer"],d.get("context",""),d.get("category","общее"),d.get("label",1))})
+        if method=="POST" and name in ("train","evaluate"):
+            if not _train_lock.acquire(blocking=False): return _json({"error":"обучение уже идёт"},409)
+            try: return _json(trainer.train() if name=="train" else evaluator.evaluate())
+            finally: _train_lock.release()
+    except (ValueError,KeyError,TypeError) as e: return _json({"error":f"неверные данные: {e}"},400)
+    return _json({"error":"не найдено"},404)
