@@ -33,7 +33,7 @@ function add(role,text,artifact=null){let row=document.createElement("div");row.
   const query=[...history].reverse().find(x=>x.role==="user")?.text||"";
   [["1","Полезно"],["-1","Не помогло"]].forEach(([rating,label])=>{
    const btn=document.createElement("button");btn.type="button";btn.textContent=label;
-   btn.onclick=async()=>{btn.disabled=true;try{const r=await fetch("/api/learn/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query,rating:Number(rating),concepts:[]})});const d=await r.json();btn.textContent=d.ok?"Учтено":"Ошибка"}catch{btn.textContent="Нет связи"}};
+   btn.onclick=async()=>{btn.disabled=true;try{const r=await fetch("/api/learn/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query,answer:text,rating:Number(rating),concepts:[]})});const d=await r.json();btn.textContent=d.ok?"Учтено":"Ошибка"}catch{btn.textContent="Нет связи"}};
    controls.append(btn);
   });body.append(controls);
  }
