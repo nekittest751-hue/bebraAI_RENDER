@@ -444,6 +444,19 @@ def learned_example_answer(message):
     return None, []
 
 # Preserve the knowledge base as fallback, but let trained associations reorder its results.
+_original_retrieve_concepts_b02 = retrieve_concepts
+def retrieve_concepts(message, limit=5):
+    hits = _original_retrieve_concepts_b02(message, limit=limit)
+    try:
+        return learning_trainer.rerank(
+            message, hits,
+            text=lambda pair: pair[1].get("title", "") + " " + " ".join(pair[1].get("answers", [])),
+            alpha=0.15
+        )
+    except Exception as exc:
+        app.logger.warning("Baza Learning rerank unavailable: %s", exc)
+        return hits
+
 _original_compose_reasoned_answer = compose_reasoned_answer
 def compose_reasoned_answer(message, history, memories):
     learned, concepts = learned_example_answer(contextual_query(message, history))
