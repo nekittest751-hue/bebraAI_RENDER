@@ -93,7 +93,7 @@ def answer_from_examples(query: str, index: dict, min_score: float = 0.7) -> dic
     if len(selected) == 1:
         answer = selected[0]["example"]["answer"]
     else:
-        answer = "\\n\\n".join(
+        answer = "\n\n".join(
             hit["example"]["answer"] for hit in selected
         )
 
