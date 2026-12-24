@@ -1,5 +1,5 @@
 """Flask-independent learning API and admin dashboard."""
-import hmac,json,os,pathlib,threading
+import hmac,json,os,pathlib,threading\nfrom urllib.parse import urlsplit,parse_qs
 from . import dataset,trainer,evaluator,engine,quality
 from .learning_memory import db, export_database
 PAGE=pathlib.Path(__file__).with_name("dashboard.html")
@@ -59,7 +59,7 @@ def restore_database(payload):
     return {t: len(tables[t]) for t in required}
 
 def handle(method,path,body=b"",headers=None):
-    method,path=method.upper(),path.split("?")[0].rstrip("/")
+    method=method.upper()\n    parsed=urlsplit(path); query=parse_qs(parsed.query); path=parsed.path.rstrip("/")
     if method=="GET" and path=="/learn": return 200,"text/html; charset=utf-8",PAGE.read_bytes()
     if not path.startswith(P): return _json({"error":"не найдено"},404)
     name=path[len(P):]; h={k.lower():v for k,v in (headers or {}).items()}; token=os.getenv("BAZA_ADMIN_TOKEN","")
@@ -68,7 +68,7 @@ def handle(method,path,body=b"",headers=None):
     if len(body)>20_000_000: return _json({"error":"файл больше 20 МБ"},413)
     try:
         if method=="GET" and name=="status": return _json(status())
-        if method=="GET" and name=="examples": return _json(dataset.all_examples(100))
+        if method=="GET" and name=="categories":\n            with db() as run:\n                rows=run("SELECT category,COUNT(*),SUM(CASE WHEN label>0 THEN 1 ELSE 0 END),SUM(CASE WHEN label<0 THEN 1 ELSE 0 END) FROM bl_examples GROUP BY category ORDER BY COUNT(*) DESC,category").fetchall()\n            return _json([{"name":r[0],"count":r[1],"positive":r[2] or 0,"negative":r[3] or 0} for r in rows])\n        if method=="GET" and name=="examples":\n            rows=dataset.all_examples(500)\n            category=query.get("category",[""])[0]\n            if category: rows=[r for r in rows if r.get("category")==category]\n            return _json(rows)
         if method=="GET" and name=="review": return _json(evaluator.review_similar())
         if method=="GET" and name=="quality": return _json(quality.evaluate_retrieval())
         if method=="GET" and name=="export": return 200,"application/x-ndjson; charset=utf-8",dataset.export_jsonl().encode()
