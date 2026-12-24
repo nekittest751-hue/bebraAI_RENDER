@@ -11,6 +11,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -p 'test_learning_*.py'
       - run: python tests/test_baza_learning_integration.py
         env:
           PYTHONPATH: .
