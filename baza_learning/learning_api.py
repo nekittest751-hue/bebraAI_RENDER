@@ -75,10 +75,12 @@ def handle(method,path,body=b"",headers=None):
                 rows=run("SELECT category,COUNT(*),SUM(CASE WHEN label>0 THEN 1 ELSE 0 END),SUM(CASE WHEN label<0 THEN 1 ELSE 0 END) FROM bl_examples GROUP BY category ORDER BY COUNT(*) DESC,category").fetchall()
             return _json([{"name":r[0],"count":r[1],"positive":r[2] or 0,"negative":r[3] or 0} for r in rows])
         if method=="GET" and name=="examples":
-            rows=dataset.all_examples(500)
             category=query.get("category",[""])[0]
-            if category: rows=[r for r in rows if r.get("category")==category]
-            return _json(rows)
+            if category:
+                with db() as run:
+                    rows=run("SELECT "+",".join(dataset.COLS)+" FROM bl_examples WHERE category=? ORDER BY id DESC LIMIT 500",(category,)).fetchall()
+                return _json([dict(zip(dataset.COLS,row)) for row in rows])
+            return _json(dataset.all_examples(500))
         if method=="GET" and name=="review": return _json(evaluator.review_similar())
         if method=="GET" and name=="quality": return _json(quality.evaluate_retrieval())
         if method=="GET" and name=="export": return 200,"application/x-ndjson; charset=utf-8",dataset.export_jsonl().encode()
