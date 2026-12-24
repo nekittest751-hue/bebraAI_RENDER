@@ -11,6 +11,8 @@ import app as baza
 def run():
     client = baza.app.test_client()
     assert client.get("/learn").status_code == 200
+    lab = client.get("/learn/client")
+    assert lab.status_code == 200 and b"BAZA LAB" in lab.data
     assert client.get("/api/learn/v2/status").status_code == 401
     headers = {"X-Admin-Token": os.environ["BAZA_ADMIN_TOKEN"]}
     assert client.get("/api/learn/v2/status", headers=headers).status_code == 200
