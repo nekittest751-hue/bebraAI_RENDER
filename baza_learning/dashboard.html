@@ -10,8 +10,8 @@ dl{display:grid;grid-template-columns:1fr auto;border-top:2px solid var(--accent
 .row{border-bottom:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}svg{width:100%;height:80px}
 </style>
 <h1>Обучение Baza</h1><input id="tok" type="password" placeholder="Токен администратора"><button onclick="load()">Войти</button>
-<button class="main" onclick="act('train')">Обучить</button><button onclick="act('evaluate')">Проверить качество</button>
-<p id="msg" role="status"></p><dl id="stats"></dl><h2>Ошибка обучения (меньше — лучше)</h2><svg id="chart" viewBox="0 0 100 40" preserveAspectRatio="none"></svg><div id="hist"></div>
+<button class="main" onclick="act('train')">Обучить</button><button onclick="act('evaluate')">Проверить обучение</button><button onclick="qualityCheck()">Тест поиска B 1.1</button>
+<p id="msg" role="status"></p><div id="qualityReport" class="row"></div><dl id="stats"></dl><h2>Ошибка обучения (меньше — лучше)</h2><svg id="chart" viewBox="0 0 100 40" preserveAspectRatio="none"></svg><div id="hist"></div>
 <h2>Новый пример</h2><textarea id="q" placeholder="Вопрос"></textarea><textarea id="a" placeholder="Правильный ответ"></textarea><textarea id="c" placeholder="Контекст (необязательно)"></textarea>
 <input id="cat" placeholder="Категория"><select id="l"><option value="1">Хороший ответ</option><option value="-1">Плохой ответ</option></select><button class="main" onclick="add()">Добавить пример</button>
 <p>После каждого успешного обучения браузер автоматически скачивает резервную копию. Сохраняй её на устройстве: диск Render Free не гарантирует постоянное хранение.</p><h2>Импорт и экспорт JSONL</h2><input type="file" id="f" accept=".jsonl" onchange="imp()"><button onclick="exp()">Скачать JSONL</button><button class="main" onclick="backup()">Экспорт ИИ — полная копия</button><input type="file" id="backupFile" accept=".json,application/json"><button onclick="restoreBackup()">Восстановить из копии</button><h2>Проверка похожих вопросов</h2><button onclick="review()">Найти похожие и возможные противоречия</button><div id="reviewList"></div><h2>Последние примеры</h2><div id="list"></div>
@@ -29,6 +29,13 @@ const imp=()=>safe(async()=>{const r=await(await api('import',{method:'POST',bod
 const exp=()=>safe(async()=>{const a=document.createElement('a');a.href=URL.createObjectURL(await(await api('export')).blob());a.download='baza_dataset.jsonl';a.click()});
 const backup=()=>safe(async()=>{const r=await api('backup');saveBlob(await r.blob(),'baza_learning_backup.json');say('Полная резервная копия скачана.')});
 
+const qualityCheck=()=>safe(async()=>{
+ const r=await(await api('quality')).json(),box=$('qualityReport');box.replaceChildren();
+ if(!r.ready){el('strong','Тест пока недоступен',box);el('p',r.message,box);return}
+ el('strong','B 1.1 · Результат контрольного теста',box);
+ [['Проверено вопросов',r.evaluated],['Top-1: категория первого результата',Math.round(r.top1_category_accuracy*100)+'%'],['Top-3: категория есть среди трёх',Math.round(r.top3_category_recall*100)+'%'],['Похожесть текста ответов',Math.round(r.answer_token_similarity*100)+'%'],['Обучающих примеров',r.training_examples],['Отложенных примеров',r.holdout_examples]].forEach(([k,v])=>el('p',k+': '+v,box));
+ el('small',r.metric_note,box);say('Контрольный тест завершён.');
+});
 const review=()=>safe(async()=>{const items=await(await api('review')).json();$('reviewList').replaceChildren();if(!items.length){el('p','Похожих вопросов не найдено.',$('reviewList'));return}items.forEach(x=>{const box=el('div','',$('reviewList'));box.className='row';el('strong',(x.possible_conflict?'Возможное противоречие · ':'Похожие вопросы · ')+Math.round(x.score*100)+'% совпадения',box);el('p','1. '+x.questions[0]+' — '+x.answers[0],box);el('p','2. '+x.questions[1]+' — '+x.answers[1],box);el('small','ID: '+x.ids.join(', ')+' · похожесть ответов '+Math.round(x.answer_similarity*100)+'%',box)})});
 const restoreBackup=()=>safe(async()=>{
  const file=$('backupFile').files[0];if(!file){say('Выбери JSON-файл резервной копии.');return}
