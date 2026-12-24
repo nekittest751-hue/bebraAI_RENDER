@@ -60,7 +60,9 @@ def train():
     changed=sum(abs(w.get(k,0)-old.get(k,0))>1e-4 for k in set(w)|set(old))
     with db() as run:
         run("DELETE FROM bl_weights")
-        if w:\n            for (q,a),v in w.items():\n                run("INSERT INTO bl_weights(q,a,w) VALUES(?,?,?)",(q,a,v))
+        if w:
+            for (q,a),v in w.items():
+                run("INSERT INTO bl_weights(q,a,w) VALUES(?,?,?)",(q,a,v))
         run("INSERT INTO bl_history(examples,concepts,params,changed,loss) VALUES(?,?,?,?,?)",(len(ex),c,len(w),changed,loss))
     return {"examples":len(ex),"concepts":c,"params":len(w),"changed":changed,"loss":round(loss,4)}
 
