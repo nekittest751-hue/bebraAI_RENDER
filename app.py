@@ -479,6 +479,10 @@ def learn_feedback():
         app.logger.exception("Baza Learning feedback save failed")
         return jsonify({"ok": False, "error": "Не удалось сохранить оценку. Проверь DATABASE_URL."}), 503
 
+@app.get("/learn/client")
+def learning_client():
+    return send_from_directory(BASE / "baza_learning", "client.html")
+
 @app.route("/learn", methods=["GET"])
 def learning_dashboard():
     code, content_type, data = learning_api.handle("GET", "/learn")
