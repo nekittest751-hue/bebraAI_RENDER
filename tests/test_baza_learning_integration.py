@@ -19,6 +19,13 @@ def run():
     response = client.post("/api/learn/v2/examples", headers=headers, json=payload)
     assert response.status_code == 200 and response.json["added"]
 
+    categories = client.get("/api/learn/v2/categories", headers=headers)
+    assert categories.status_code == 200 and any(x["name"] == "тест" for x in categories.json)
+    filtered = client.get("/api/learn/v2/examples?category=тест", headers=headers)
+    assert filtered.status_code == 200 and len(filtered.json) == 1
+    quality = client.get("/api/learn/v2/quality", headers=headers)
+    assert quality.status_code == 200 and quality.json["ready"] is False
+
     trained = client.post("/api/learn/v2/train", headers=headers)
     assert trained.status_code == 200
     chat = client.post("/api/chat", json={"message": payload["question"], "model": "baza-1201"})
